@@ -1,6 +1,10 @@
 # OpenCode 小鲸鱼
 
-OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角，可拖到左右边缘并记住位置。余额气泡常驻显示总余额、充值余额和赠金。启动时自动查询，之后每两分钟刷新，也可点击挂件或气泡中的按钮手动刷新。
+OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角。拖动鲸鱼可吸附到左右边缘，长按鲸鱼后可拖动外框角标缩放，点击其他位置退出缩放。挂件会记住大小和位置。单击鲸鱼刷新余额，启动时也会查询，之后每两分钟自动刷新。
+
+气泡标题随当前会话选中的模型更新。气泡还显示总余额、充值余额、赠金、上一轮已结束对话的人民币费用，以及 DeepSeek 官方 API 的当前计费时段。DeepSeek Flash 和 Pro 按该轮各步骤的 Token 用量和对应时段的人民币单价估算。OpenCode 的 DeepSeek Flash Free 线路显示 ¥0.00，缺少可计价用量或其他线路时显示 `—`。[DeepSeek 官方价格](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) · [OpenCode 免费模型](https://opencode.ai/docs/console/models/)
+
+峰谷标记按北京时间计算。工作日 09:00–12:00、14:00–18:00 为高峰，周末和节假日全天为空闲时段。节假日安排覆盖 2026 和 2027 年。[2026 年安排](https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html) · [2027 年安排](https://www.forestry.gov.cn/lyj/1/szxx/20261105/695102.html)
 
 ## 安装
 

@@ -1,10 +1,14 @@
-import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, onMount, untrack } from "solid-js"
 import { Portal } from "solid-js/web"
 import type { Persisted, TokenValue } from "@opencode/plugin/gui"
 import type { bridge, Prefs } from "./gui"
 import whaleImage from "./assets/whale.png?inline"
+import { isPeak, nextPeakChange, type estimateTurn } from "./pricing"
 
-const size = 72
+const defaultSize = 72
+const minimumSize = 44
+const maximumSize = 160
+const longPressDelay = 500
 const inset = 14
 const topInset = 58
 const refreshInterval = 120000
@@ -18,6 +22,7 @@ const statusMessages = {
 
 const clamp = (value: number, low: number, high: number) => Math.max(low, Math.min(high, value))
 const money = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 6 })
+const beijingTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" })
 
 function Amount(props: { value: string; currency: string }) {
   const [value, setValue] = createSignal(Number(props.value))
@@ -39,25 +44,38 @@ function Amount(props: { value: string; currency: string }) {
   return <span>{props.currency === "CNY" ? "¥" : props.currency === "USD" ? "$" : `${props.currency} `}{money.format(value())}</span>
 }
 
-type WidgetProps = { data: TokenValue<typeof bridge>; prefs: Persisted<Prefs, Prefs> }
+type WidgetProps = {
+  data: TokenValue<typeof bridge>
+  prefs: Persisted<Prefs, Prefs>
+  turnCost: () => ReturnType<typeof estimateTurn>
+  modelName: () => string | undefined
+}
 
 export function Widget(props: WidgetProps) {
   const [pressed, setPressed] = createSignal(false)
   const [drag, setDrag] = createSignal<{ x: number; y: number }>()
+  const [resizing, setResizing] = createSignal(false)
+  const [resized, setResized] = createSignal<number>()
+  const [now, setNow] = createSignal(Date.now())
   const [viewport, setViewport] = createSignal({ width: window.innerWidth, height: window.innerHeight })
   const [busy, setBusy] = createSignal(false)
   const [snapshot, setSnapshot] = createSignal<Awaited<ReturnType<typeof props.data.balance>>>()
   const [lastGood, setLastGood] = createSignal<Awaited<ReturnType<typeof props.data.balance>>>()
   const [lastUpdated, setLastUpdated] = createSignal<Date>()
   const controller = new AbortController()
-  let gesture: { id: number; x: number; y: number; left: number; top: number; moved: boolean } | undefined
+  let root!: HTMLDivElement
+  let gesture: { id: number; x: number; y: number; left: number; top: number; moved: boolean; held: boolean } | undefined
+  let resizeGesture: { id: number; x: number; y: number; initial: number } | undefined
+  let holdTimer: number | undefined
   let suppressClick = false
 
+  const maxSize = () => Math.max(minimumSize, Math.min(maximumSize, viewport().width - 2 * inset, viewport().height - topInset - inset))
+  const size = () => clamp(resized() ?? props.prefs.value.size ?? defaultSize, minimumSize, maxSize())
   const limits = () => ({
     left: inset,
-    right: Math.max(inset, viewport().width - size - inset),
-    top: Math.min(topInset, Math.max(0, viewport().height - size - inset)),
-    bottom: Math.max(0, viewport().height - size - inset),
+    right: Math.max(inset, viewport().width - size() - inset),
+    top: Math.min(topInset, Math.max(0, viewport().height - size() - inset)),
+    bottom: Math.max(0, viewport().height - size() - inset),
   })
   const anchor = () => {
     const { left, right, top, bottom } = limits()
@@ -65,7 +83,14 @@ export function Widget(props: WidgetProps) {
     return { x: pref.side === "left" ? left : right, y: top + clamp(pref.height, 0, 1) * (bottom - top) }
   }
   const position = () => drag() ?? anchor()
-  const panelBelow = () => position().y < viewport().height / 2
+  const panelBelow = () => position().y - topInset < viewport().height - position().y - size()
+  const peak = createMemo(() => isPeak(now()))
+  const peakChange = createMemo(() => nextPeakChange(now()))
+  const turnCost = createMemo(props.turnCost)
+  const turnCostText = () => {
+    const cost = turnCost()
+    return cost ? `${cost.estimated ? "≈ " : ""}¥${money.format(cost.amount)}` : "—"
+  }
   const balance = () => snapshot()?.status === "ok" ? snapshot() : lastGood()
   const message = () => {
     const status = snapshot()?.status
@@ -95,18 +120,26 @@ export function Widget(props: WidgetProps) {
 
   function begin(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
     if (event.button !== 0 || !event.isPrimary) return
-    const { x, y } = position()
-    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, left: x, top: y, moved: false }
     suppressClick = false
+    if (resizing()) return
+    const { x, y } = position()
+    gesture = { id: event.pointerId, x: event.clientX, y: event.clientY, left: x, top: y, moved: false, held: false }
     setPressed(true)
     event.currentTarget.setPointerCapture(event.pointerId)
+    holdTimer = window.setTimeout(() => {
+      if (!gesture || gesture.moved) return
+      gesture.held = true
+      setPressed(false)
+      setResizing(true)
+    }, longPressDelay)
   }
 
   function move(event: PointerEvent) {
-    if (!gesture || gesture.id !== event.pointerId) return
+    if (!gesture || gesture.id !== event.pointerId || gesture.held) return
     const dx = event.clientX - gesture.x
     const dy = event.clientY - gesture.y
     if (!gesture.moved && Math.hypot(dx, dy) < 5) return
+    window.clearTimeout(holdTimer)
     gesture.moved = true
     const { left, right, top, bottom } = limits()
     setDrag({ x: clamp(gesture.left + dx, left, right), y: clamp(gesture.top + dy, top, bottom) })
@@ -114,8 +147,9 @@ export function Widget(props: WidgetProps) {
 
   function end(event: PointerEvent) {
     if (!gesture || gesture.id !== event.pointerId) return
+    window.clearTimeout(holdTimer)
     const dropped = drag()
-    suppressClick = gesture.moved || event.type !== "pointerup"
+    suppressClick = gesture.moved || gesture.held || event.type !== "pointerup"
     if (dropped && event.type === "pointerup") {
       const { left, right, top, bottom } = limits()
       props.prefs.set({
@@ -134,52 +168,131 @@ export function Widget(props: WidgetProps) {
     void refresh()
   }
 
+  function beginResize(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
+    if (!event.isPrimary || event.button !== 0) return
+    resizeGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, initial: size() }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+
+  function moveResize(event: PointerEvent) {
+    if (!resizeGesture || resizeGesture.id !== event.pointerId) return
+    const dx = event.clientX - resizeGesture.x
+    const growX = props.prefs.value.side === "left" ? dx : -dx
+    const growY = resizeGesture.y - event.clientY
+    const travel = Math.abs(growX) >= Math.abs(growY) ? growX : growY
+    setResized(clamp(resizeGesture.initial + travel, minimumSize, maxSize()))
+  }
+
+  function endResize(event: PointerEvent) {
+    if (!resizeGesture || resizeGesture.id !== event.pointerId) return
+    if (event.type === "pointerup" && resized() !== undefined) {
+      props.prefs.set({ ...props.prefs.value, size: Math.round(size()) })
+    }
+    resizeGesture = undefined
+    setResized(undefined)
+  }
+
+  createEffect(() => {
+    const timestamp = now()
+    const next = peakChange() ?? timestamp + refreshInterval
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(50, next - Date.now() + 25))
+    onCleanup(() => window.clearTimeout(timer))
+  })
+
   onMount(() => {
     function resize() { setViewport({ width: window.innerWidth, height: window.innerHeight }) }
+    function finishResize() {
+      resizeGesture = undefined
+      setResized(undefined)
+      setResizing(false)
+    }
+    function outside(event: PointerEvent) {
+      if (!resizing()) return
+      const target = event.target instanceof Element ? event.target.closest(".oc-whale__trigger, .oc-whale__resize-frame") : null
+      if (!target || !root.contains(target)) finishResize()
+    }
+    function keydown(event: KeyboardEvent) {
+      if (event.key === "Escape" && resizing()) finishResize()
+    }
+    function syncClock() { setNow(Date.now()) }
     window.addEventListener("resize", resize)
+    window.addEventListener("focus", syncClock)
+    document.addEventListener("pointerdown", outside, true)
+    document.addEventListener("keydown", keydown, true)
     void refresh()
     const timer = window.setInterval(() => void refresh(), refreshInterval)
     onCleanup(() => {
       controller.abort()
       window.removeEventListener("resize", resize)
+      window.removeEventListener("focus", syncClock)
+      document.removeEventListener("pointerdown", outside, true)
+      document.removeEventListener("keydown", keydown, true)
+      window.clearTimeout(holdTimer)
       window.clearInterval(timer)
     })
   })
 
   return <Portal>
-    <div class="oc-whale" classList={{ "oc-whale--drag": !!drag(), "oc-whale--left": props.prefs.value.side === "left" }}
-      style={{ left: `${position().x}px`, top: `${position().y}px` }}>
+    <div ref={root} class="oc-whale" classList={{ "oc-whale--drag": !!drag(), "oc-whale--left": props.prefs.value.side === "left", "oc-whale--resizing": resizing() }}
+      style={{ left: `${position().x}px`, top: `${position().y}px`, width: `${size()}px`, height: `${size()}px` }}>
       <button class="oc-whale__trigger" classList={{ "oc-whale__trigger--pressed": pressed() }}
-        type="button" title="拖动小鲸鱼，点击刷新余额" aria-label="DeepSeek 小鲸鱼，刷新余额" aria-disabled={busy()}
-        onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onClick={refreshFromWhale}>
+        type="button" title="点击刷新，长按缩放，拖动移动" aria-label="DeepSeek 小鲸鱼，刷新余额" aria-busy={busy()}
+        onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onClick={refreshFromWhale}
+        onContextMenu={(event) => event.preventDefault()}>
         <img src={whaleImage} draggable={false} alt="" />
       </button>
+      <Show when={resizing()}>
+        <div class="oc-whale__resize-frame">
+          <button type="button" aria-label="拖动缩放鲸鱼" class="oc-whale__resize-handle"
+            onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onLostPointerCapture={endResize}
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return
+              event.preventDefault()
+              const direction = event.key === "ArrowUp" ? 1 : -1
+              props.prefs.set({ ...props.prefs.value, size: clamp(size() + direction * 4, minimumSize, maxSize()) })
+            }} />
+        </div>
+      </Show>
       <section class="oc-whale__bubble" classList={{ "oc-whale__bubble--below": panelBelow() }}
-        style={{ "--whale-space": `${Math.max(65, (panelBelow() ? viewport().height - position().y - size : position().y - topInset) - 12)}px` }}
-        aria-label="DeepSeek 账户余额">
+        style={{ "--whale-space": `${Math.max(65, (panelBelow() ? viewport().height - position().y - size() : position().y - topInset) - 12)}px` }}
+        aria-label="DeepSeek 账户余额" aria-busy={busy()}>
         <header>
-          <strong>DeepSeek 余额</strong>
-          <button type="button" aria-disabled={busy()} onClick={() => void refresh()}>{busy() ? "刷新中…" : "刷新余额"}</button>
+          <strong title={props.modelName()}>{props.modelName() ?? "未选模型"}</strong>
+          <Show when={busy()}><small role="status">刷新中…</small></Show>
         </header>
-        <Show when={balance()}>
-          {(data) => <>
-            <For each={data().balances.map((row) => row.currency)}>
-              {(currency) => {
-                const row = () => data().balances.find((item) => item.currency === currency)
-                return <Show when={row()}>{(amounts) => <div class="oc-whale__balance">
-                  <div class="oc-whale__total"><Amount value={amounts().total} currency={currency} /><small>{currency}</small></div>
-                  <div class="oc-whale__detail">充值 <Amount value={amounts().toppedUp} currency={currency} /> · 赠金 <Amount value={amounts().granted} currency={currency} /></div>
-                </div>}</Show>
-              }}
-            </For>
-            <Show when={!data().available}><p class="oc-whale__notice">账户当前余额不足以调用 API。</p></Show>
-          </>}
-        </Show>
+        <div class="oc-whale__metrics">
+          <div>
+            <Show when={balance()}>
+              {(data) => <>
+                <For each={data().balances.map((row) => row.currency)}>
+                  {(currency) => {
+                    const row = () => data().balances.find((item) => item.currency === currency)
+                    return <Show when={row()}>{(amounts) => <div class="oc-whale__balance">
+                      <div class="oc-whale__total"><Amount value={amounts().total} currency={currency} /><small>{currency}</small></div>
+                      <div class="oc-whale__detail">充值 <Amount value={amounts().toppedUp} currency={currency} /> · 赠金 <Amount value={amounts().granted} currency={currency} /></div>
+                    </div>}</Show>
+                  }}
+                </For>
+                <Show when={!data().available}><p class="oc-whale__notice">账户当前余额不足以调用 API。</p></Show>
+              </>}
+            </Show>
+          </div>
+          <div class="oc-whale__turn" title={turnCost()?.estimated ? "使用会话 Token 和 DeepSeek 人民币单价估算" : "上一轮已结束的对话"}>
+            <small>上一轮</small>
+            <strong>{turnCostText()}</strong>
+          </div>
+        </div>
         <div role="status">
           <Show when={message()}>{(text) => <p class="oc-whale__notice">{text()}</p>}</Show>
           <Show when={busy() && !snapshot()}><p>正在查询余额…</p></Show>
         </div>
-        <Show when={lastUpdated()}>{(updated) => <p class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</p>}</Show>
+        <div class="oc-whale__footer">
+          <Show when={lastUpdated()}>{(updated) => <span class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>}</Show>
+          <span class="oc-whale__period" classList={{ "oc-whale__period--peak": peak() }}
+            title={peakChange() ? `北京时间 ${beijingTime.format(peakChange())} 切换为${peak() ? "空闲" : "高峰"}` : "按北京时间计算"}>
+            {peak() ? "高峰时段" : "空闲时段"}
+          </span>
+        </div>
       </section>
     </div>
   </Portal>
