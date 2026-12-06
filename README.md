@@ -1,6 +1,6 @@
 # OpenCode 小鲸鱼
 
-OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角，可拖到左右边缘并记住位置。点击打开余额气泡，查看总余额、充值余额和赠金。气泡打开时每两分钟自动刷新，也可手动刷新。按压和松开音效默认关闭。
+OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角，可拖到左右边缘并记住位置。余额气泡常驻显示总余额、充值余额和赠金。启动时自动查询，之后每两分钟刷新，也可点击挂件或气泡中的按钮手动刷新。
 
 ## 安装
 
@@ -12,18 +12,7 @@ OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角�
 }
 ```
 
-插件从 DSH 的桌面或 Web 安装目录读取 `DSniang1.png`、`Ya1.mp3` 和 `Ya2.mp3`。本机已安装 DSH 桌面版小鲸鱼时可直接使用。自定义安装位置可在 `options.assetsDir` 填写原插件 `assets` 目录的绝对路径。
-
-```jsonc
-{
-  "plugins": [
-    {
-      "package": "github:2375120981/opencode-whale-widget",
-      "options": { "assetsDir": "D:/path/to/dsh-whale-widget/assets" }
-    }
-  ]
-}
-```
+插件只需要 OpenCode Desktop，贴图随插件提供。已经通过 GitHub 安装旧版的用户可运行 `opencode plugin update` 后重新打开桌面端。
 
 查询使用桌面进程中的 `DEEPSEEK_API_KEY`，或者 OpenCode 本地服务器中 `deepseek` 集成的当前 API Key。自定义官方 DeepSeek 集成可通过 `options.integrationID` 指定其 ID。余额请求发往 `https://api.deepseek.com/user/balance`。
 
@@ -33,4 +22,4 @@ OpenCode Desktop 2.4.5 的 DeepSeek 余额挂件。默认位于窗口右下角�
 
 仓库自带 `dist/gui-experimental.cjs`，可在 `plugins` 中填写本地仓库目录，例如 `file:///D:/Plugins/opencode-whale-widget`。修改源码后，用 `npm ci` 安装依赖，再运行 `npm run build` 重新构建。
 
-挂件交互和素材来自 [DeepSeek Balance Whale Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)。原图和音效由本地 DSH 安装提供，授权见 [素材来源说明](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget/blob/main/PROVENANCE.md)。
+挂件交互参考 [DeepSeek Balance Whale Widget](https://github.com/MeteorNOX/DeepSeek-Balance-Whale-Widget)。当前贴图由用户提供，位于 `src/assets/whale.png`。

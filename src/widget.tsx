@@ -2,6 +2,7 @@ import { For, Show, createEffect, createSignal, onCleanup, onMount, untrack } fr
 import { Portal } from "solid-js/web"
 import type { Persisted, TokenValue } from "@opencode/plugin/gui"
 import type { bridge, Prefs } from "./gui"
+import whaleImage from "./assets/whale.png?inline"
 
 const size = 72
 const inset = 14
@@ -41,9 +42,6 @@ function Amount(props: { value: string; currency: string }) {
 type WidgetProps = { data: TokenValue<typeof bridge>; prefs: Persisted<Prefs, Prefs> }
 
 export function Widget(props: WidgetProps) {
-  const [assets, setAssets] = createSignal({ image: "", press: "", release: "" })
-  const [assetsReady, setAssetsReady] = createSignal(false)
-  const [open, setOpen] = createSignal(false)
   const [pressed, setPressed] = createSignal(false)
   const [drag, setDrag] = createSignal<{ x: number; y: number }>()
   const [viewport, setViewport] = createSignal({ width: window.innerWidth, height: window.innerHeight })
@@ -52,10 +50,6 @@ export function Widget(props: WidgetProps) {
   const [lastGood, setLastGood] = createSignal<Awaited<ReturnType<typeof props.data.balance>>>()
   const [lastUpdated, setLastUpdated] = createSignal<Date>()
   const controller = new AbortController()
-  const audioClips = new Map<string, Promise<AudioBuffer>>()
-  let audioContext: AudioContext | undefined
-  let root!: HTMLDivElement
-  let trigger!: HTMLButtonElement
   let gesture: { id: number; x: number; y: number; left: number; top: number; moved: boolean } | undefined
   let suppressClick = false
 
@@ -99,32 +93,6 @@ export function Widget(props: WidgetProps) {
     }
   }
 
-  async function play(kind: "press" | "release") {
-    const source = assets()[kind]
-    if (!props.prefs.value.sound || !source) return
-    try {
-      const context = audioContext ??= new AudioContext()
-      const ready = context.resume()
-      let clip = audioClips.get(source)
-      if (!clip) {
-        const bytes = Uint8Array.from(atob(source.slice(source.indexOf(",") + 1)), (byte) => byte.charCodeAt(0))
-        clip = context.decodeAudioData(bytes.buffer)
-        audioClips.set(source, clip)
-      }
-      const [buffer] = await Promise.all([clip, ready])
-      if (controller.signal.aborted || !props.prefs.value.sound) return
-      const player = context.createBufferSource()
-      const gain = context.createGain()
-      gain.gain.value = 0.35
-      player.buffer = buffer
-      player.connect(gain).connect(context.destination)
-      player.onended = () => { player.disconnect(); gain.disconnect() }
-      player.start()
-    } catch {
-      audioClips.delete(source)
-    }
-  }
-
   function begin(event: PointerEvent & { currentTarget: HTMLButtonElement }) {
     if (event.button !== 0 || !event.isPrimary) return
     const { x, y } = position()
@@ -132,7 +100,6 @@ export function Widget(props: WidgetProps) {
     suppressClick = false
     setPressed(true)
     event.currentTarget.setPointerCapture(event.pointerId)
-    void play("press")
   }
 
   function move(event: PointerEvent) {
@@ -141,7 +108,6 @@ export function Widget(props: WidgetProps) {
     const dy = event.clientY - gesture.y
     if (!gesture.moved && Math.hypot(dx, dy) < 5) return
     gesture.moved = true
-    setOpen(false)
     const { left, right, top, bottom } = limits()
     setDrag({ x: clamp(gesture.left + dx, left, right), y: clamp(gesture.top + dy, top, bottom) })
   }
@@ -161,92 +127,60 @@ export function Widget(props: WidgetProps) {
     gesture = undefined
     setPressed(false)
     setDrag(undefined)
-    if (event.type === "pointerup") void play("release")
   }
 
-  function toggle(event: MouseEvent) {
+  function refreshFromWhale(event: MouseEvent) {
     if (suppressClick && event.detail !== 0) return
-    setOpen(!open())
-    if (open() && (!lastUpdated() || Date.now() - lastUpdated()!.getTime() > refreshInterval)) void refresh()
-  }
-
-  function escape(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !open()) return
-    setOpen(false)
-    if (event.composedPath().includes(root)) {
-      event.stopPropagation()
-      trigger.focus()
-    }
+    void refresh()
   }
 
   onMount(() => {
     function resize() { setViewport({ width: window.innerWidth, height: window.innerHeight }) }
-    function outside(event: PointerEvent) {
-      if (open() && !event.composedPath().includes(root)) setOpen(false)
-    }
     window.addEventListener("resize", resize)
-    document.addEventListener("pointerdown", outside, true)
-    document.addEventListener("keydown", escape, true)
-    const timer = window.setInterval(() => { if (open()) void refresh() }, refreshInterval)
-    void props.data.assets({ signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) })
-      .then((value) => { if (!controller.signal.aborted) setAssets(value) })
-      .catch(() => {})
-      .finally(() => { if (!controller.signal.aborted) setAssetsReady(true) })
+    void refresh()
+    const timer = window.setInterval(() => void refresh(), refreshInterval)
     onCleanup(() => {
       controller.abort()
-      void audioContext?.close().catch(() => {})
       window.removeEventListener("resize", resize)
-      document.removeEventListener("pointerdown", outside, true)
-      document.removeEventListener("keydown", escape, true)
       window.clearInterval(timer)
     })
   })
 
   return <Portal>
-    <div ref={root} class="oc-whale" classList={{ "oc-whale--drag": !!drag(), "oc-whale--left": props.prefs.value.side === "left" }}
+    <div class="oc-whale" classList={{ "oc-whale--drag": !!drag(), "oc-whale--left": props.prefs.value.side === "left" }}
       style={{ left: `${position().x}px`, top: `${position().y}px` }}>
-      <button ref={trigger} class="oc-whale__trigger" classList={{ "oc-whale__trigger--pressed": pressed() }}
-        type="button" title="DeepSeek 小鲸鱼" aria-label="DeepSeek 小鲸鱼" aria-expanded={open()}
-        onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onClick={toggle}>
-        <Show when={assets().image} fallback={<span aria-hidden="true">🐳</span>}>
-          {(source) => <img src={source()} draggable={false} alt="" />}
-        </Show>
+      <button class="oc-whale__trigger" classList={{ "oc-whale__trigger--pressed": pressed() }}
+        type="button" title="拖动小鲸鱼，点击刷新余额" aria-label="DeepSeek 小鲸鱼，刷新余额" aria-disabled={busy()}
+        onPointerDown={begin} onPointerMove={move} onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} onClick={refreshFromWhale}>
+        <img src={whaleImage} draggable={false} alt="" />
       </button>
-      <Show when={open()}>
-        <section class="oc-whale__bubble" classList={{ "oc-whale__bubble--below": panelBelow() }}
-          style={{ "--whale-space": `${Math.max(65, (panelBelow() ? viewport().height - position().y - size : position().y - topInset) - 12)}px` }}
-          aria-label="DeepSeek 账户余额">
-          <header><strong>DeepSeek 余额</strong><button type="button" title="关闭" aria-label="关闭" onClick={() => { setOpen(false); trigger.focus() }}>×</button></header>
-          <Show when={balance()}>
-            {(data) => <>
-              <For each={data().balances.map((row) => row.currency)}>
-                {(currency) => {
-                  const row = () => data().balances.find((item) => item.currency === currency)
-                  return <Show when={row()}>{(amounts) => <div class="oc-whale__balance">
-                    <div class="oc-whale__total"><Amount value={amounts().total} currency={currency} /><small>{currency}</small></div>
-                    <div class="oc-whale__detail">充值 <Amount value={amounts().toppedUp} currency={currency} /> · 赠金 <Amount value={amounts().granted} currency={currency} /></div>
-                  </div>}</Show>
-                }}
-              </For>
-              <Show when={!data().available}><p class="oc-whale__notice">账户当前余额不足以调用 API。</p></Show>
-            </>}
-          </Show>
-          <div role="status">
-            <Show when={message()}>{(text) => <p class="oc-whale__notice">{text()}</p>}</Show>
-            <Show when={busy() && !snapshot()}><p>正在查询余额…</p></Show>
-          </div>
-          <Show when={assetsReady() && !assets().image}><p class="oc-whale__notice">找不到 DSH 原图。可在插件配置中指定 assetsDir。</p></Show>
-          <footer>
-            <button type="button" aria-disabled={busy()} onClick={() => void refresh()}>{busy() ? "刷新中…" : "刷新余额"}</button>
-            <Show when={assets().press || assets().release}>
-              <button type="button" aria-pressed={props.prefs.value.sound} onClick={() => props.prefs.set({ ...props.prefs.value, sound: !props.prefs.value.sound })}>
-                音效{props.prefs.value.sound ? "开" : "关"}
-              </button>
-            </Show>
-          </footer>
-          <Show when={lastUpdated()}>{(updated) => <p class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</p>}</Show>
-        </section>
-      </Show>
+      <section class="oc-whale__bubble" classList={{ "oc-whale__bubble--below": panelBelow() }}
+        style={{ "--whale-space": `${Math.max(65, (panelBelow() ? viewport().height - position().y - size : position().y - topInset) - 12)}px` }}
+        aria-label="DeepSeek 账户余额">
+        <header>
+          <strong>DeepSeek 余额</strong>
+          <button type="button" aria-disabled={busy()} onClick={() => void refresh()}>{busy() ? "刷新中…" : "刷新余额"}</button>
+        </header>
+        <Show when={balance()}>
+          {(data) => <>
+            <For each={data().balances.map((row) => row.currency)}>
+              {(currency) => {
+                const row = () => data().balances.find((item) => item.currency === currency)
+                return <Show when={row()}>{(amounts) => <div class="oc-whale__balance">
+                  <div class="oc-whale__total"><Amount value={amounts().total} currency={currency} /><small>{currency}</small></div>
+                  <div class="oc-whale__detail">充值 <Amount value={amounts().toppedUp} currency={currency} /> · 赠金 <Amount value={amounts().granted} currency={currency} /></div>
+                </div>}</Show>
+              }}
+            </For>
+            <Show when={!data().available}><p class="oc-whale__notice">账户当前余额不足以调用 API。</p></Show>
+          </>}
+        </Show>
+        <div role="status">
+          <Show when={message()}>{(text) => <p class="oc-whale__notice">{text()}</p>}</Show>
+          <Show when={busy() && !snapshot()}><p>正在查询余额…</p></Show>
+        </div>
+        <Show when={lastUpdated()}>{(updated) => <p class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</p>}</Show>
+      </section>
     </div>
   </Portal>
 }
