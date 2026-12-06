@@ -12,10 +12,11 @@
 .oc-whale--drag, .oc-whale--resizing { transition: none; }
 
 .oc-whale__trigger {
-  display: grid;
-  place-items: center;
+  position: relative;
+  display: block;
   width: 100%;
   height: 100%;
+  overflow: clip;
   border: 0;
   border-radius: 14px;
   background: transparent;
@@ -31,7 +32,19 @@
 
 .oc-whale__trigger:hover { transform: translateY(-3px) scale(1.06); }
 .oc-whale__trigger.oc-whale__trigger--pressed { transform: scale(1.13, .87); cursor: grabbing; }
-.oc-whale__trigger img { width: 100%; height: 100%; object-fit: contain; scale: 1.35; pointer-events: none; filter: drop-shadow(0 3px 4px #0004); }
+.oc-whale__trigger img {
+  position: absolute;
+  left: 50%;
+  /* The PNG's lower 225 of 1080 rows are transparent. Leave 2% inset below the visible art. */
+  bottom: -29.25%;
+  width: auto;
+  height: 150%;
+  max-width: none;
+  max-height: none;
+  translate: -50% 0;
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px #0004);
+}
 .oc-whale--left .oc-whale__trigger img { transform: scaleX(-1); }
 .oc-whale--resizing .oc-whale__trigger:hover { transform: none; }
 
