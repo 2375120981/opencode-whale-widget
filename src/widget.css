@@ -1,0 +1,73 @@
+.oc-whale {
+  position: fixed;
+  z-index: 90;
+  width: 72px;
+  height: 72px;
+  pointer-events: none;
+  transition: left 220ms ease-out, top 220ms ease-out;
+  color: var(--text-strong, #172033);
+  font: 13px/1.5 system-ui, sans-serif;
+}
+
+.oc-whale--drag { transition: none; }
+
+.oc-whale__trigger {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font-size: 41px;
+  cursor: grab;
+  padding: 0;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  -webkit-app-region: no-drag;
+  transition: transform 180ms cubic-bezier(.34, 1.56, .64, 1);
+}
+
+.oc-whale__trigger:hover { transform: translateY(-3px) scale(1.06); }
+.oc-whale__trigger.oc-whale__trigger--pressed { transform: scale(1.13, .87); cursor: grabbing; }
+.oc-whale__trigger img { width: 100%; height: 100%; object-fit: contain; pointer-events: none; filter: drop-shadow(0 3px 4px #0004); }
+.oc-whale--left .oc-whale__trigger img { transform: scaleX(-1); }
+
+.oc-whale__bubble {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  overflow: auto;
+  width: min(272px, calc(100vw - 28px));
+  max-height: var(--whale-space);
+  box-sizing: border-box;
+  padding: 13px 14px;
+  border: 1px solid var(--border-base, #ccd8ec);
+  border-radius: 15px 15px 5px 15px;
+  background: var(--background-stronger, light-dark(#fbfcff, #202735));
+  box-shadow: 0 8px 30px #0004;
+  pointer-events: auto;
+  color-scheme: light dark;
+}
+
+.oc-whale--left .oc-whale__bubble { right: auto; left: 0; border-radius: 15px 15px 15px 5px; }
+.oc-whale .oc-whale__bubble--below { bottom: auto; top: calc(100% + 8px); border-radius: 15px; }
+.oc-whale__bubble header, .oc-whale__bubble footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.oc-whale__bubble header strong { font-size: 13px; }
+.oc-whale__bubble button { border: 1px solid var(--border-base, #a8b3c5); background: transparent; color: inherit; border-radius: 7px; padding: 3px 8px; cursor: pointer; font: inherit; }
+.oc-whale__bubble button:hover, .oc-whale__bubble button[aria-pressed="true"] { background: var(--surface-interactive-base, #7cd7ff30); }
+.oc-whale__bubble button[aria-disabled="true"] { cursor: wait; opacity: .65; }
+.oc-whale__bubble header button { padding: 0 5px; border-color: transparent; font-size: 18px; line-height: 1.2; }
+.oc-whale :focus-visible { outline: 2px solid #5b9eff; outline-offset: 2px; }
+.oc-whale__balance, .oc-whale__bubble footer { margin-top: 9px; }
+.oc-whale__total { font-size: 23px; font-weight: 680; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.oc-whale__total small { margin-inline-start: 7px; font-size: 11px; opacity: .72; }
+.oc-whale__detail, .oc-whale__updated { font-size: 11px; opacity: .82; }
+.oc-whale__bubble p { margin: 6px 0 0; }
+.oc-whale__notice { padding: 5px 7px; border-radius: 6px; background: #df9c2825; }
+
+@media (prefers-reduced-motion: reduce) {
+  .oc-whale, .oc-whale__trigger { transition: none; }
+}
