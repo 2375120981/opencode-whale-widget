@@ -3,7 +3,7 @@ import { Portal } from "solid-js/web"
 import type { Persisted, TokenValue } from "@opencode/plugin/gui"
 import type { bridge, Prefs } from "./gui"
 import whaleImage from "./assets/whale.png?inline"
-import { isPeak, nextPeakChange, type estimateTurn } from "./pricing"
+import { isPeak, isProvisionalPeak, nextPeakChange, type estimateTurn, type HolidayCalendar } from "./pricing"
 
 const defaultSize = 72
 const minimumSize = 44
@@ -12,6 +12,7 @@ const longPressDelay = 500
 const inset = 14
 const topInset = 58
 const refreshInterval = 120000
+const calendarInterval = 3600000
 const statusMessages = {
   missing: "请在 OpenCode 中连接 DeepSeek 官方 API Key，或设置 DEEPSEEK_API_KEY。",
   auth: "DeepSeek 拒绝了当前 API Key。请检查 OpenCode 中连接的账户。",
@@ -47,7 +48,7 @@ function Amount(props: { value: string; currency: string }) {
 type WidgetProps = {
   data: TokenValue<typeof bridge>
   prefs: Persisted<Prefs, Prefs>
-  turnCost: () => ReturnType<typeof estimateTurn>
+  turnCost: (calendar: HolidayCalendar) => ReturnType<typeof estimateTurn>
   modelName: () => string | undefined
 }
 
@@ -84,9 +85,17 @@ export function Widget(props: WidgetProps) {
   }
   const position = () => drag() ?? anchor()
   const panelBelow = () => position().y - topInset < viewport().height - position().y - size()
-  const peak = createMemo(() => isPeak(now()))
-  const peakChange = createMemo(() => nextPeakChange(now()))
-  const turnCost = createMemo(props.turnCost)
+  const calendar = () => props.data.state() ?? {}
+  const peak = createMemo(() => isPeak(now(), calendar()))
+  const provisional = createMemo(() => isProvisionalPeak(now(), calendar()))
+  const peakChange = createMemo(() => nextPeakChange(now(), calendar()))
+  const turnCost = createMemo(() => props.turnCost(calendar()))
+  const periodTitle = () => {
+    const change = peakChange()
+    if (change === undefined) return "按北京时间计算"
+    const approximate = provisional() || isProvisionalPeak(change, calendar())
+    return `北京时间 ${beijingTime.format(change)} ${approximate ? "预计" : ""}切换为${peak() ? "空闲" : "高峰"}`
+  }
   const turnCostText = () => {
     const cost = turnCost()
     return cost ? `${cost.estimated ? "≈ " : ""}¥${money.format(cost.amount)}` : "—"
@@ -214,13 +223,22 @@ export function Widget(props: WidgetProps) {
     function keydown(event: KeyboardEvent) {
       if (event.key === "Escape" && resizing()) finishResize()
     }
-    function syncClock() { setNow(Date.now()) }
+    function syncCalendar() {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10000)])
+      void props.data.syncCalendar({ signal }).catch(() => {})
+    }
+    function syncClock() {
+      setNow(Date.now())
+      syncCalendar()
+    }
     window.addEventListener("resize", resize)
     window.addEventListener("focus", syncClock)
     document.addEventListener("pointerdown", outside, true)
     document.addEventListener("keydown", keydown, true)
     void refresh()
+    syncCalendar()
     const timer = window.setInterval(() => void refresh(), refreshInterval)
+    const calendarTimer = window.setInterval(syncCalendar, calendarInterval)
     onCleanup(() => {
       controller.abort()
       window.removeEventListener("resize", resize)
@@ -229,6 +247,7 @@ export function Widget(props: WidgetProps) {
       document.removeEventListener("keydown", keydown, true)
       window.clearTimeout(holdTimer)
       window.clearInterval(timer)
+      window.clearInterval(calendarTimer)
     })
   })
 
@@ -289,8 +308,8 @@ export function Widget(props: WidgetProps) {
         <div class="oc-whale__footer">
           <Show when={lastUpdated()}>{(updated) => <span class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>}</Show>
           <span class="oc-whale__period" classList={{ "oc-whale__period--peak": peak() }}
-            title={peakChange() ? `北京时间 ${beijingTime.format(peakChange())} 切换为${peak() ? "空闲" : "高峰"}` : "按北京时间计算"}>
-            {peak() ? "高峰时段" : "空闲时段"}
+            title={periodTitle()}>
+            {provisional() ? "高峰时段（暂定）" : peak() ? "高峰时段" : "空闲时段"}
           </span>
         </div>
       </section>

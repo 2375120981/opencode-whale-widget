@@ -1,8 +1,10 @@
 import { Ipc, Plugin, Slot, Store, Style } from "@opencode/plugin/gui"
 import { Schema } from "effect"
+import { net } from "electron"
 import { Widget } from "./widget"
 import { loadBalance } from "./balance"
-import { estimateTurn, lastCompletedTurn } from "./pricing"
+import { estimateTurn, lastCompletedTurn, type HolidayCalendar } from "./pricing"
+import { createHolidaySync, holidayCalendarSchema } from "./holiday-sync"
 import css from "./widget.css?inline"
 
 const money = Schema.Struct({
@@ -14,7 +16,9 @@ const money = Schema.Struct({
 
 export const bridge = Ipc.define({
   id: "opencode-whale-widget.data",
+  state: holidayCalendarSchema,
   methods: {
+    syncCalendar: {},
     balance: { output: Schema.Struct({
       status: Schema.Literals(["ok", "missing", "auth", "network", "invalid", "rate"]),
       balances: Schema.Array(money),
@@ -33,8 +37,13 @@ export type Prefs = typeof prefs.Type
 export default Plugin.define({
   stores: { prefs: Store.global(prefs, { side: "right", height: 1 }) },
   main(ctx) {
+    const calendar = createHolidaySync(ctx, (input, options) => net.fetch(input, options))
     let pending: ReturnType<typeof loadBalance> | undefined
-    ctx.provide(bridge, {
+    const provider = ctx.provide(bridge, {
+      state: calendar.current,
+      async syncCalendar() {
+        if (await calendar.sync()) provider.changed()
+      },
       balance: () => pending ??= loadBalance(ctx).finally(() => { pending = undefined }),
     })
   },
@@ -52,14 +61,14 @@ export default Plugin.define({
       const models = session?.server.data.location.model.list(session.location)
       return models?.find((model) => model.providerID === providerID && model.id === id)?.name || id
     }
-    const turnCost = () => {
+    const turnCost = (calendar: HolidayCalendar) => {
       const session = ctx.sessions.current()
       if (!session) return undefined
       const { session: sessions, location } = session.server.data
       const info = sessions.get(session.id)
       const steps = lastCompletedTurn(sessions.message.list(session.id), info?.revert?.messageID)
       if (!steps) return undefined
-      return estimateTurn(steps, location.model.list(session.location) ?? [], location.provider.list(session.location) ?? [], integrationID)
+      return estimateTurn(steps, location.model.list(session.location) ?? [], location.provider.list(session.location) ?? [], integrationID, calendar)
     }
     ctx.add(Slot, {
       at: "window.bottom",

@@ -15,23 +15,47 @@ const holidayRanges = [
   ["2027-10-01", "2027-10-07"],
 ]
 
-export function isPeak(timestamp: number) {
-  const local = new Date(timestamp + beijingOffset)
-  const weekday = local.getUTCDay()
-  if (weekday === 0 || weekday === 6) return false
-  const date = local.toISOString().slice(0, 10)
-  if (holidayRanges.some(([first, last]) => first <= date && date <= last)) return false
-  const currentHour = local.getUTCHours()
-  return peakHours.some(([start, end]) => start <= currentHour && currentHour < end)
+export type HolidayCalendar = Readonly<Record<string, Readonly<Record<string, boolean>>>>
+
+export function beijingYear(timestamp: number) {
+  return new Date(timestamp + beijingOffset).getUTCFullYear()
 }
 
-export function nextPeakChange(timestamp: number) {
-  const current = isPeak(timestamp)
+function holidayOn(date: string, year: number, calendar: HolidayCalendar) {
+  // Next year's announcement can explicitly include a date in December.
+  const listed = calendar[year + 1]?.[date] ?? calendar[year]?.[date] ?? calendar[year - 1]?.[date]
+  if (listed !== undefined) return listed
+  if (calendar[year]) return false
+  if (year === 2026 || year === 2027) return holidayRanges.some(([first, last]) => first <= date && date <= last)
+  return undefined
+}
+
+function peakStatus(timestamp: number, calendar: HolidayCalendar) {
+  const local = new Date(timestamp + beijingOffset)
+  const weekday = local.getUTCDay()
+  const currentHour = local.getUTCHours()
+  if (weekday === 0 || weekday === 6 || !peakHours.some(([start, end]) => start <= currentHour && currentHour < end)) {
+    return { peak: false, provisional: false }
+  }
+  const holiday = holidayOn(local.toISOString().slice(0, 10), local.getUTCFullYear(), calendar)
+  return { peak: holiday !== true, provisional: holiday === undefined }
+}
+
+export function isPeak(timestamp: number, calendar: HolidayCalendar = {}) {
+  return peakStatus(timestamp, calendar).peak
+}
+
+export function isProvisionalPeak(timestamp: number, calendar: HolidayCalendar = {}) {
+  return peakStatus(timestamp, calendar).provisional
+}
+
+export function nextPeakChange(timestamp: number, calendar: HolidayCalendar = {}) {
+  const current = isPeak(timestamp, calendar)
   const midnight = Math.floor((timestamp + beijingOffset) / day) * day - beijingOffset
   for (let date = midnight; date <= midnight + 12 * day; date += day) {
     for (const boundary of peakHours.flat()) {
       const candidate = date + boundary * hour
-      if (candidate > timestamp && isPeak(candidate) !== current) return candidate
+      if (candidate > timestamp && isPeak(candidate, calendar) !== current) return candidate
     }
   }
 }
@@ -56,7 +80,7 @@ const pricingStart = Date.parse("2026-09-19T00:00:00+08:00")
 
 type TurnCost = { amount: number; estimated: boolean }
 
-export function estimateTurn(steps: readonly SessionMessageAssistant[], models: readonly ModelInfo[], providers: readonly ProviderInfo[], integrationID: string): TurnCost | undefined {
+export function estimateTurn(steps: readonly SessionMessageAssistant[], models: readonly ModelInfo[], providers: readonly ProviderInfo[], integrationID: string, calendar: HolidayCalendar = {}): TurnCost | undefined {
   let amount = 0
   let estimated = false
   for (const step of steps) {
@@ -74,7 +98,9 @@ export function estimateTurn(steps: readonly SessionMessageAssistant[], models: 
       : modelID === "deepseek-v4-pro" ? { hit: 0.15, miss: 4.5, output: 13.5 } : undefined
     if (!direct || !rate || step.time.created < pricingStart || !step.tokens) return undefined
     const { input, output, reasoning, cache } = step.tokens
-    const peakMultiplier = isPeak(step.time.created) ? 2 : 1
+    const period = peakStatus(step.time.created, calendar)
+    if (period.provisional) return undefined
+    const peakMultiplier = period.peak ? 2 : 1
     // OpenCode 2.4 records uncached input and visible output separately from cache and reasoning.
     amount += peakMultiplier * ((input + cache.write) * rate.miss + cache.read * rate.hit + (output + reasoning) * rate.output) / 1000000
     estimated = true
