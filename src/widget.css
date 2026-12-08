@@ -104,9 +104,10 @@
 .oc-whale__total { font-size: 23px; font-weight: 680; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .oc-whale__total small { margin-inline-start: 7px; font-size: 11px; opacity: .72; }
 .oc-whale__detail, .oc-whale__updated { font-size: 11px; opacity: .82; }
-.oc-whale__footer { margin-top: 7px; }
-.oc-whale__period { margin-inline-start: auto; padding: 2px 7px; border-radius: 6px; background: light-dark(#dcefe4, #1d4534); color: light-dark(#216140, #b2e7c8); font-size: 11px; white-space: nowrap; }
+.oc-whale__footer { margin-top: 7px; flex-wrap: wrap; }
+.oc-whale__period { display: inline-flex; gap: 6px; align-items: center; margin-inline-start: auto; padding: 2px 7px; border-radius: 6px; background: light-dark(#dcefe4, #1d4534); color: light-dark(#216140, #b2e7c8); font-size: 11px; white-space: nowrap; }
 .oc-whale__period--peak { background: light-dark(#fbe7e6, #522d30); color: light-dark(#9f3434, #ffc4c2); }
+.oc-whale__countdown { font-variant-numeric: tabular-nums; }
 .oc-whale__bubble p { margin: 6px 0 0; }
 .oc-whale__notice { padding: 5px 7px; border-radius: 6px; background: #df9c2825; }
 

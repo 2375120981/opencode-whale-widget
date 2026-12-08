@@ -25,6 +25,12 @@ const clamp = (value: number, low: number, high: number) => Math.max(low, Math.m
 const money = new Intl.NumberFormat("zh-CN", { minimumFractionDigits: 2, maximumFractionDigits: 6 })
 const beijingTime = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "numeric", day: "numeric", weekday: "short", hour: "2-digit", minute: "2-digit" })
 
+function formatCountdown(milliseconds: number) {
+  const seconds = Math.max(0, Math.ceil(milliseconds / 1000))
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, "0")).join(":")
+}
+
 function Amount(props: { value: string; currency: string }) {
   const [value, setValue] = createSignal(Number(props.value))
   createEffect(() => {
@@ -90,11 +96,18 @@ export function Widget(props: WidgetProps) {
   const provisional = createMemo(() => isProvisionalPeak(now(), calendar()))
   const peakChange = createMemo(() => nextPeakChange(now(), calendar()))
   const turnCost = createMemo(() => props.turnCost(calendar()))
+  const approximateChange = () => {
+    const change = peakChange()
+    return provisional() || (change !== undefined && isProvisionalPeak(change, calendar()))
+  }
   const periodTitle = () => {
     const change = peakChange()
     if (change === undefined) return "按北京时间计算"
-    const approximate = provisional() || isProvisionalPeak(change, calendar())
-    return `北京时间 ${beijingTime.format(change)} ${approximate ? "预计" : ""}切换为${peak() ? "空闲" : "高峰"}`
+    return `北京时间 ${beijingTime.format(change)} ${approximateChange() ? "预计" : ""}切换为${peak() ? "空闲" : "高峰"}`
+  }
+  const countdown = () => {
+    const change = peakChange()
+    return change === undefined ? undefined : `${approximateChange() ? "约 " : ""}${formatCountdown(change - now())}`
   }
   const turnCostText = () => {
     const cost = turnCost()
@@ -201,14 +214,13 @@ export function Widget(props: WidgetProps) {
     setResized(undefined)
   }
 
-  createEffect(() => {
-    const timestamp = now()
-    const next = peakChange() ?? timestamp + refreshInterval
-    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(50, next - Date.now() + 25))
-    onCleanup(() => window.clearTimeout(timer))
-  })
-
   onMount(() => {
+    let clockTimer: number
+    function tickClock() {
+      const timestamp = Date.now()
+      setNow(timestamp)
+      clockTimer = window.setTimeout(tickClock, 1000 - timestamp % 1000)
+    }
     function resize() { setViewport({ width: window.innerWidth, height: window.innerHeight }) }
     function finishResize() {
       resizeGesture = undefined
@@ -235,6 +247,7 @@ export function Widget(props: WidgetProps) {
     window.addEventListener("focus", syncClock)
     document.addEventListener("pointerdown", outside, true)
     document.addEventListener("keydown", keydown, true)
+    tickClock()
     void refresh()
     syncCalendar()
     const timer = window.setInterval(() => void refresh(), refreshInterval)
@@ -248,6 +261,7 @@ export function Widget(props: WidgetProps) {
       window.clearTimeout(holdTimer)
       window.clearInterval(timer)
       window.clearInterval(calendarTimer)
+      window.clearTimeout(clockTimer)
     })
   })
 
@@ -309,7 +323,8 @@ export function Widget(props: WidgetProps) {
           <Show when={lastUpdated()}>{(updated) => <span class="oc-whale__updated">更新于 {updated().toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" })}</span>}</Show>
           <span class="oc-whale__period" classList={{ "oc-whale__period--peak": peak() }}
             title={periodTitle()}>
-            {provisional() ? "高峰时段（暂定）" : peak() ? "高峰时段" : "空闲时段"}
+            <span>{provisional() ? "高峰时段（暂定）" : peak() ? "高峰时段" : "空闲时段"}</span>
+            <Show when={peakChange() !== undefined}><span class="oc-whale__countdown">{countdown()}</span></Show>
           </span>
         </div>
       </section>

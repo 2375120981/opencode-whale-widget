@@ -1,6 +1,6 @@
 {
   "name": "opencode-whale-widget",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "type": "module",
   "description": "Floating DeepSeek balance whale for OpenCode Desktop",
