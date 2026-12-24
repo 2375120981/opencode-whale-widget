@@ -1,20 +1,18 @@
 {
   "name": "opencode-whale-widget",
-  "version": "0.4.1",
+  "version": "0.6.0",
   "private": true,
-  "type": "module",
+  "type": "commonjs",
   "description": "Floating DeepSeek balance whale for OpenCode Desktop",
   "exports": {
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./plugin.toml"
   },
   "scripts": {
-    "build": "vite build --configLoader native"
+    "build": "tsc -p tsconfig.json && esbuild src/desktop.ts --bundle --format=cjs --platform=neutral --external:@opencode/* --target=es2021 --outfile=init.js"
   },
   "devDependencies": {
-    "@opencode/plugin": "2.4.5",
-    "electron": "^39.0.0",
-    "solid-js": "^1.9.0",
-    "vite": "^7.0.0",
-    "vite-plugin-solid": "^2.11.0"
+    "@opencode/plugin": "2.6.7",
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
   }
 }

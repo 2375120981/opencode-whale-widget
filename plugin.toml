@@ -1,0 +1,14 @@
+id = "opencode-whale-widget"
+name = "DeepSeek 小鲸鱼"
+version = "0.6.0"
+contract = "1.23"
+entry = "init.js"
+capabilities = ["network"]
+
+[[stores]]
+name = "position"
+scope = "global"
+
+[[stores]]
+name = "holidays"
+scope = "global"
